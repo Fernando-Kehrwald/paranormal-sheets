@@ -1,0 +1,20 @@
+{
+  "id": "op2-alpha",
+  "nome": "Ordem Paranormal 2ª Edição — Alpha",
+  "fonte": "Preencha com o material Alpha oficial (versão e páginas).",
+  "confirmado": false,
+  "atributos": [],
+  "atributoMin": null,
+  "atributoMax": null,
+  "pericias": [],
+  "graus": [],
+  "periciaComValor": false,
+  "perfis": [],
+  "vocacoes": [],
+  "categoriasHabilidade": [],
+  "nivelMin": null,
+  "nivelMax": null,
+  "rotuloNivel": "Nível",
+  "rotuloPerfil": "Perfil / classe",
+  "observacoes": "Modelo publicado com o site. Ele começa vazio porque nenhum dado do Alpha foi inventado: copie atributos, perícias, graduações, perfis e vocações do material oficial e marque como confirmado."
+}

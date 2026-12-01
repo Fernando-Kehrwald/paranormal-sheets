@@ -1,0 +1,342 @@
+rules_version = '2';
+
+// =============================================================================
+// Paranormal Sheets — Regras de Segurança do Cloud Firestore
+//
+// Modelo de dados
+//   usuarios/{uid}                         perfil do usuário (somente o titular)
+//   usuarios/{uid}/modelos/{id}            modelos de regras do usuário
+//   personagens/{pid}                      ficha (titular: donoId)
+//   personagens/{pid}/historico/{rid}      registros de PV/PD (somente criação)
+//   personagens/{pid}/imagens/retrato      miniatura do retrato (<= 100 KiB)
+//   mesas/{mesaId}                         mesa (mestre: mestreId)
+//   mesas/{mesaId}/membros/{uid}           vínculo jogador <-> mesa <-> ficha
+//   mesas/{mesaId}/imagens/capa            miniatura da capa (<= 100 KiB)
+//   convites/{codigo}                      código de convite -> mesa
+//
+// O papel de mestre vale apenas na mesa em que mestreId == request.auth.uid.
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------ util
+    function autenticado() {
+      return request.auth != null;
+    }
+    function uid() {
+      return request.auth.uid;
+    }
+    function caminhoMesa(mesaId) {
+      return /databases/$(database)/documents/mesas/$(mesaId);
+    }
+    function caminhoMembro(mesaId, usuarioId) {
+      return /databases/$(database)/documents/mesas/$(mesaId)/membros/$(usuarioId);
+    }
+    function caminhoPersonagem(pid) {
+      return /databases/$(database)/documents/personagens/$(pid);
+    }
+    function caminhoConvite(codigo) {
+      return /databases/$(database)/documents/convites/$(codigo);
+    }
+    function texto(valor, maximo) {
+      return valor is string && valor.size() <= maximo;
+    }
+    function inteiroEntre(valor, minimo, maximo) {
+      return valor is int && valor >= minimo && valor <= maximo;
+    }
+    function apenasAlterou(campos) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos);
+    }
+    // Miniaturas: base64 de no máximo 100 KiB binários (ceil(102400 / 3) * 4).
+    function imagemValida() {
+      return request.resource.data.keys().hasOnly(['dados', 'tipo', 'atualizadoEm'])
+        && request.resource.data.dados is string
+        && request.resource.data.dados.size() > 0
+        && request.resource.data.dados.size() <= 136536
+        && request.resource.data.tipo in ['image/jpeg', 'image/webp', 'image/png']
+        && request.resource.data.atualizadoEm == request.time;
+    }
+
+    // ----------------------------------------------------------------- mesas
+    function ehMestre(mesaId) {
+      return autenticado() && get(caminhoMesa(mesaId)).data.mestreId == uid();
+    }
+    function ehMembro(mesaId) {
+      return autenticado() && exists(caminhoMembro(mesaId, uid()));
+    }
+
+    // ----------------------------------------------------------- personagens
+    // Uma ficha está "vinculada" à mesa quando o vínculo do titular existe e
+    // aponta para ela. Remover o vínculo encerra o acesso compartilhado na hora,
+    // mesmo que o campo mesaId ainda não tenha sido limpo.
+    function vinculada(p, pid) {
+      return p.mesaId is string
+        && exists(caminhoMembro(p.mesaId, p.donoId))
+        && get(caminhoMembro(p.mesaId, p.donoId)).data.personagemId == pid;
+    }
+    function ehDono(p) {
+      return autenticado() && p.donoId == uid();
+    }
+    function mestreDaFicha(p, pid) {
+      return autenticado() && p.mesaId is string && vinculada(p, pid) && ehMestre(p.mesaId);
+    }
+    function podeLerFicha(p, pid) {
+      return ehDono(p)
+        || (p.mesaId is string && vinculada(p, pid) && (ehMestre(p.mesaId) || ehMembro(p.mesaId)));
+    }
+    function podeEditarFicha(p, pid) {
+      return ehDono(p) || mestreDaFicha(p, pid);
+    }
+
+    function recursoValido(r) {
+      return r is map && r.keys().hasOnly(['atual', 'max'])
+        && inteiroEntre(r.max, 0, 9999) && inteiroEntre(r.atual, 0, r.max);
+    }
+    function fichaValida(d) {
+      return d.keys().hasAll(['donoId', 'nome', 'pv', 'pd', 'mesaId', 'ultimoRegistro'])
+        && texto(d.donoId, 128)
+        && texto(d.nome, 120)
+        && (!('apelido' in d) || texto(d.apelido, 120))
+        && (!('perfil' in d) || texto(d.perfil, 120))
+        && (!('vocacao' in d) || texto(d.vocacao, 120))
+        && (!('nivel' in d) || inteiroEntre(d.nivel, 0, 999))
+        && (!('historia' in d) || texto(d.historia, 20000))
+        && (!('observacoes' in d) || texto(d.observacoes, 20000))
+        && (!('retratoVersao' in d) || d.retratoVersao is int)
+        && (!('atributos' in d) || (d.atributos is list && d.atributos.size() <= 40))
+        && (!('pericias' in d) || (d.pericias is list && d.pericias.size() <= 200))
+        && (!('habilidades' in d) || (d.habilidades is list && d.habilidades.size() <= 300))
+        && (!('equipamentos' in d) || (d.equipamentos is list && d.equipamentos.size() <= 400))
+        && recursoValido(d.pv)
+        && recursoValido(d.pd)
+        && (d.mesaId == null || texto(d.mesaId, 128))
+        && texto(d.ultimoRegistro, 128);
+    }
+    // PV/PD atuais só mudam junto com um registro de histórico na mesma
+    // transação. Cada registro altera exatamente um recurso.
+    function registroCoerente(pid) {
+      let antes = resource.data;
+      let depois = request.resource.data;
+      let mudouPv = depois.pv.atual != antes.pv.atual;
+      let mudouPd = depois.pd.atual != antes.pd.atual;
+      let novoRegistro = depois.ultimoRegistro != antes.ultimoRegistro;
+      return (!mudouPv && !mudouPd && !novoRegistro)
+        || (novoRegistro && !(mudouPv && mudouPd)
+            && existsAfter(/databases/$(database)/documents/personagens/$(pid)/historico/$(depois.ultimoRegistro)));
+    }
+    // O titular só vincula a ficha a uma mesa da qual participa, e o vínculo
+    // precisa apontar para esta ficha no mesmo lote de escrita.
+    function mesaIdAceitaParaDono(pid) {
+      let antes = resource.data.mesaId;
+      let depois = request.resource.data.mesaId;
+      return depois == antes
+        || depois == null
+        || (exists(caminhoMembro(depois, uid()))
+            && getAfter(caminhoMembro(depois, uid())).data.personagemId == pid);
+    }
+
+    // O registro precisa descrever exatamente a mudança gravada na ficha.
+    function registroConfere(pid, registroId) {
+      let antes = get(caminhoPersonagem(pid)).data;
+      let depois = getAfter(caminhoPersonagem(pid)).data;
+      let r = request.resource.data;
+      return depois.ultimoRegistro == registroId
+        && antes.ultimoRegistro != registroId
+        && r.anterior == antes[r.recurso].atual
+        && r.novo == depois[r.recurso].atual
+        && r.delta == r.novo - r.anterior
+        && r.max == depois[r.recurso].max
+        && r.mesaId == antes.mesaId
+        && r.papel == (antes.donoId == uid() ? 'jogador' : 'mestre')
+        && texto(r.personagemNome, 120);
+    }
+
+    match /usuarios/{usuarioId} {
+      allow read, delete: if autenticado() && uid() == usuarioId;
+      allow create, update: if autenticado() && uid() == usuarioId
+        && request.resource.data.keys().hasOnly(['nome', 'criadoEm', 'atualizadoEm'])
+        && texto(request.resource.data.nome, 80)
+        && request.resource.data.nome.size() > 0;
+
+      match /modelos/{modeloId} {
+        allow read, delete: if autenticado() && uid() == usuarioId;
+        allow create, update: if autenticado() && uid() == usuarioId
+          && texto(request.resource.data.nome, 120);
+      }
+    }
+
+    match /personagens/{pid} {
+      allow get: if podeLerFicha(resource.data, pid);
+      // Consultas: somente "minhas fichas" (where donoId == uid).
+      allow list: if autenticado() && resource.data.donoId == uid();
+
+      allow create: if autenticado()
+        && request.resource.data.donoId == uid()
+        && request.resource.data.mesaId == null
+        && request.resource.data.criadoEm == request.time
+        && request.resource.data.pv.atual == request.resource.data.pv.max
+        && request.resource.data.pd.atual == request.resource.data.pd.max
+        && fichaValida(request.resource.data);
+
+      allow update: if fichaValida(request.resource.data)
+        && request.resource.data.donoId == resource.data.donoId
+        && request.resource.data.criadoEm == resource.data.criadoEm
+        && registroCoerente(pid)
+        && (
+          (ehDono(resource.data) && mesaIdAceitaParaDono(pid))
+          // O mestre gerencia as fichas vinculadas à sua mesa; pode apenas
+          // desvincular (mesaId -> null), nunca transferir a ficha.
+          || (mestreDaFicha(resource.data, pid)
+              && (request.resource.data.mesaId == resource.data.mesaId
+                  || request.resource.data.mesaId == null)
+              && request.resource.data.donoNome == resource.data.donoNome)
+        );
+
+      allow delete: if ehDono(resource.data);
+
+      match /historico/{registroId} {
+        allow read: if podeLerFicha(get(caminhoPersonagem(pid)).data, pid);
+        allow create: if autenticado()
+          && request.resource.data.keys().hasOnly([
+            'recurso', 'anterior', 'novo', 'delta', 'max', 'autorId', 'autorNome',
+            'papel', 'mesaId', 'personagemNome', 'criadoEm'])
+          && request.resource.data.recurso in ['pv', 'pd']
+          && request.resource.data.autorId == uid()
+          && texto(request.resource.data.autorNome, 80)
+          && request.resource.data.criadoEm == request.time
+          && registroConfere(pid, registroId);
+        allow update, delete: if false;
+      }
+
+      match /imagens/{imagemId} {
+        allow read: if imagemId == 'retrato'
+          && podeLerFicha(get(caminhoPersonagem(pid)).data, pid);
+        allow create, update: if imagemId == 'retrato'
+          && podeEditarFicha(get(caminhoPersonagem(pid)).data, pid)
+          && imagemValida();
+        allow delete: if podeEditarFicha(get(caminhoPersonagem(pid)).data, pid)
+          || !exists(caminhoPersonagem(pid));
+      }
+    }
+
+    // ----------------------------------------------------------------- mesas
+    function mesaValida(d) {
+      return d.keys().hasAll(['nome', 'mestreId', 'mestreNome', 'maxJogadores', 'codigo', 'totalJogadores'])
+        && texto(d.nome, 120) && d.nome.size() > 0
+        && (!('descricao' in d) || texto(d.descricao, 5000))
+        && texto(d.mestreNome, 80)
+        && inteiroEntre(d.maxJogadores, 1, 50)
+        && inteiroEntre(d.totalJogadores, 0, d.maxJogadores)
+        && texto(d.codigo, 16)
+        && (!('capaVersao' in d) || d.capaVersao is int);
+    }
+
+    match /mesas/{mesaId} {
+      allow get: if ehMembro(mesaId) || (autenticado() && resource.data.mestreId == uid());
+      allow list: if autenticado() && resource.data.mestreId == uid();
+
+      // Quem cria a mesa é o mestre; o código de convite nasce junto.
+      allow create: if autenticado()
+        && request.resource.data.mestreId == uid()
+        && request.resource.data.totalJogadores == 0
+        && request.resource.data.criadoEm == request.time
+        && mesaValida(request.resource.data)
+        && existsAfter(caminhoConvite(request.resource.data.codigo))
+        && getAfter(caminhoConvite(request.resource.data.codigo)).data.mesaId == mesaId;
+
+      allow update: if mesaValida(request.resource.data) && (
+        // Mestre: edita a mesa. O total só diminui (remoção de jogador) e um
+        // novo código precisa ter o convite correspondente.
+        (resource.data.mestreId == uid()
+          && request.resource.data.mestreId == resource.data.mestreId
+          && request.resource.data.criadoEm == resource.data.criadoEm
+          && (request.resource.data.totalJogadores == resource.data.totalJogadores
+              || request.resource.data.totalJogadores == resource.data.totalJogadores - 1)
+          && (request.resource.data.codigo == resource.data.codigo
+              || getAfter(caminhoConvite(request.resource.data.codigo)).data.mesaId == mesaId))
+        // Jogador entrando: ocupa exatamente uma vaga e cria o próprio vínculo.
+        // A comparação com o estado atual impede ultrapassar o limite mesmo em
+        // entradas simultâneas.
+        || (autenticado() && resource.data.mestreId != uid()
+          && apenasAlterou(['totalJogadores'])
+          && request.resource.data.totalJogadores == resource.data.totalJogadores + 1
+          && !exists(caminhoMembro(mesaId, uid()))
+          && existsAfter(caminhoMembro(mesaId, uid())))
+        // Jogador saindo: libera exatamente uma vaga e apaga o próprio vínculo.
+        || (autenticado() && resource.data.mestreId != uid()
+          && apenasAlterou(['totalJogadores'])
+          && request.resource.data.totalJogadores == resource.data.totalJogadores - 1
+          && exists(caminhoMembro(mesaId, uid()))
+          && !existsAfter(caminhoMembro(mesaId, uid())))
+      );
+
+      allow delete: if autenticado() && resource.data.mestreId == uid();
+
+      match /membros/{membroId} {
+        allow get: if autenticado() && (membroId == uid() || ehMembro(mesaId) || ehMestre(mesaId));
+        allow list: if ehMembro(mesaId) || ehMestre(mesaId);
+
+        // Entrada por convite: o código precisa ser o atual da mesa e a vaga
+        // precisa ser reservada no mesmo lote (totalJogadores + 1).
+        allow create: if autenticado()
+          && membroId == uid()
+          && !ehMestre(mesaId)
+          && request.resource.data.keys().hasOnly(['uid', 'nome', 'personagemId', 'codigo', 'entrouEm'])
+          && request.resource.data.uid == uid()
+          && texto(request.resource.data.nome, 80)
+          && request.resource.data.personagemId == null
+          && request.resource.data.entrouEm == request.time
+          && request.resource.data.codigo == get(caminhoMesa(mesaId)).data.codigo
+          && getAfter(caminhoMesa(mesaId)).data.totalJogadores == get(caminhoMesa(mesaId)).data.totalJogadores + 1;
+
+        // O jogador escolhe qual das próprias fichas está vinculada.
+        allow update: if autenticado()
+          && membroId == uid()
+          && apenasAlterou(['personagemId', 'nome'])
+          && texto(request.resource.data.nome, 80)
+          && (request.resource.data.personagemId == null
+              || (getAfter(caminhoPersonagem(request.resource.data.personagemId)).data.donoId == uid()
+                  && getAfter(caminhoPersonagem(request.resource.data.personagemId)).data.mesaId == mesaId));
+
+        // Sair (o próprio jogador) ou remover (o mestre). A vaga é liberada no
+        // mesmo lote; ao excluir a mesa inteira o contador deixa de existir.
+        allow delete: if autenticado()
+          && (membroId == uid() || ehMestre(mesaId))
+          && (!existsAfter(caminhoMesa(mesaId))
+              || getAfter(caminhoMesa(mesaId)).data.totalJogadores == get(caminhoMesa(mesaId)).data.totalJogadores - 1);
+      }
+
+      match /imagens/{imagemId} {
+        allow read: if imagemId == 'capa' && (ehMembro(mesaId) || ehMestre(mesaId));
+        allow create, update: if imagemId == 'capa' && ehMestre(mesaId) && imagemValida();
+        allow delete: if ehMestre(mesaId) || !exists(caminhoMesa(mesaId));
+      }
+    }
+
+    // Busca das mesas em que o usuário é jogador (consulta de grupo de coleções).
+    match /{caminho=**}/membros/{membroId} {
+      allow list: if autenticado() && resource.data.uid == uid();
+    }
+
+    // ------------------------------------------------------------- convites
+    match /convites/{codigo} {
+      // Quem tem o código consegue consultá-lo; listar todos os códigos, não.
+      allow get: if autenticado();
+      allow list: if false;
+      allow create: if autenticado()
+        && request.resource.data.keys().hasOnly(['mesaId', 'mestreId', 'nomeMesa', 'mestreNome', 'criadoEm'])
+        && request.resource.data.mestreId == uid()
+        && getAfter(caminhoMesa(request.resource.data.mesaId)).data.mestreId == uid()
+        && getAfter(caminhoMesa(request.resource.data.mesaId)).data.codigo == codigo
+        && texto(request.resource.data.nomeMesa, 120)
+        && texto(request.resource.data.mestreNome, 80);
+      allow update: if autenticado()
+        && resource.data.mestreId == uid()
+        && apenasAlterou(['nomeMesa', 'mestreNome'])
+        && texto(request.resource.data.nomeMesa, 120)
+        && texto(request.resource.data.mestreNome, 80);
+      allow delete: if autenticado() && resource.data.mestreId == uid();
+    }
+  }
+}
