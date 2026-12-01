@@ -1,5 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
-import type { DefGrau, ModeloRegras } from './regras/modelo';
+import type { ModeloRegras } from './regras/modelo';
+import type { Dado } from './regras/dados';
+export type { Dado } from './regras/dados';
 
 export type RecursoId = 'pv' | 'pd';
 
@@ -8,21 +10,27 @@ export interface Recurso {
   max: number;
 }
 
+/**
+ * Estrutura do atributo. O dado escolhido fica em Personagem.dadosAtributos
+ * (mapa validado nas regras do Firestore: só d4, d6, d8, d10 e d12).
+ */
 export interface AtributoFicha {
   id: string;
   nome: string;
   sigla: string;
-  valor: number;
+  /** Valor da ficha antiga sem correspondência na escala (preservado). */
+  valorAnterior?: string;
+  /** Campo sinalizado para revisão manual após a conversão. */
+  revisar?: boolean;
 }
 
+/** Estrutura da perícia. O dado fica em Personagem.dadosPericias. */
 export interface PericiaFicha {
   id: string;
   nome: string;
   atributoId: string;
-  /** id da graduação escolhida (DefGrau.id) ou '' quando não houver. */
-  grauId: string;
-  /** Valor numérico livre, quando o modelo usa valor na perícia. */
-  valor: number | null;
+  valorAnterior?: string;
+  revisar?: boolean;
 }
 
 export interface Habilidade {
@@ -48,10 +56,6 @@ export type EstiloFicha = 'arquivo' | 'dossie' | 'ritual';
 /** Parte do modelo de regras copiada para a ficha (configuração local). */
 export interface RegrasFicha {
   modeloNome: string;
-  atributoMin: number | null;
-  atributoMax: number | null;
-  graus: DefGrau[];
-  periciaComValor: boolean;
   perfis: string[];
   vocacoes: string[];
   categoriasHabilidade: string[];
@@ -76,6 +80,12 @@ export interface Personagem {
   estilo: EstiloFicha;
   atributos: AtributoFicha[];
   pericias: PericiaFicha[];
+  /** id do atributo → dado. Ausente = dado ainda não escolhido. */
+  dadosAtributos: Record<string, Dado>;
+  /** id da perícia → dado. */
+  dadosPericias: Record<string, Dado>;
+  /** Calculado na leitura: a ficha tem campos no formato antigo. */
+  precisaMigrar: boolean;
   habilidades: Habilidade[];
   equipamentos: Item[];
   regras: RegrasFicha;

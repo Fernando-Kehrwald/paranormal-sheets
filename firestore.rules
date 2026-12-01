@@ -89,6 +89,12 @@ service cloud.firestore {
       return ehDono(p) || mestreDaFicha(p, pid);
     }
 
+    // Escala de dados de atributos e perícias: somente d4, d6, d8, d10 e d12.
+    function mapaDeDados(m, maximo) {
+      return m is map && m.size() <= maximo
+        && m.values().hasOnly(['d4', 'd6', 'd8', 'd10', 'd12']);
+    }
+
     function recursoValido(r) {
       return r is map && r.keys().hasOnly(['atual', 'max'])
         && inteiroEntre(r.max, 0, 9999) && inteiroEntre(r.atual, 0, r.max);
@@ -108,6 +114,8 @@ service cloud.firestore {
         && (!('pericias' in d) || (d.pericias is list && d.pericias.size() <= 200))
         && (!('habilidades' in d) || (d.habilidades is list && d.habilidades.size() <= 300))
         && (!('equipamentos' in d) || (d.equipamentos is list && d.equipamentos.size() <= 400))
+        && (!('dadosAtributos' in d) || mapaDeDados(d.dadosAtributos, 40))
+        && (!('dadosPericias' in d) || mapaDeDados(d.dadosPericias, 200))
         && recursoValido(d.pv)
         && recursoValido(d.pd)
         && (d.mesaId == null || texto(d.mesaId, 128))

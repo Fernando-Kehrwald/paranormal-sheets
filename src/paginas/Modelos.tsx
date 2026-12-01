@@ -8,6 +8,7 @@ import { mensagemErro } from '../dados/erros';
 import { MODELO_PADRAO } from '../regras/padrao';
 import { modeloPreenchido, modeloVazio, normalizarModelo, novoId, slug, type ModeloRegras } from '../regras/modelo';
 import { CabecalhoPagina } from '../componentes/Layout';
+import { ConsultaEscala } from '../componentes/Dado';
 import { Campo, Cartao, Carregando, Confirmar, cx, Modal, useAvisos, Vazio } from '../componentes/ui';
 
 const linhas = (t: string) =>
@@ -73,7 +74,7 @@ export function PaginaModelos() {
       <CabecalhoPagina
         sobretitulo="Configuração do sistema"
         titulo="Modelos de regras"
-        descricao="Atributos, perícias, graduações, perfis e vocações usados nas fichas. Preencha com o material ALPHA de Ordem Paranormal 2ª Edição — o site não inventa regras."
+        descricao="Atributos, perícias, perfis e vocações usados nas fichas; atributos e perícias usam a escala de dados d4 a d12. Preencha com o material ALPHA de Ordem Paranormal 2ª Edição — o site não inventa regras."
         acoes={
           <>
             <button className="botao-secundario" onClick={() => setImportar(true)}>
@@ -227,7 +228,7 @@ function EditorModelo({
         <input type="checkbox" className="mt-1 size-4 accent-[#b32a2a]" checked={m.confirmado} onChange={(e) => mudar({ confirmado: e.target.checked })} />
         <span>
           <strong>Conferido com o material Alpha oficial.</strong>
-          <span className="block text-suave">Marque somente depois de comparar cada atributo, perícia e graduação com o livro.</span>
+          <span className="block text-suave">Marque somente depois de comparar cada atributo e perícia com o livro.</span>
         </span>
       </label>
 
@@ -262,9 +263,9 @@ function EditorModelo({
             </div>
           ))}
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:max-w-sm">
-          <Campo rotulo="Valor mínimo">{(id) => <input id={id} type="number" className="campo" placeholder="—" value={m.atributoMin ?? ''} onChange={(e) => mudar({ atributoMin: numOuNulo(e.target.value) })} />}</Campo>
-          <Campo rotulo="Valor máximo">{(id) => <input id={id} type="number" className="campo" placeholder="—" value={m.atributoMax ?? ''} onChange={(e) => mudar({ atributoMax: numOuNulo(e.target.value) })} />}</Campo>
+        <p className="mt-3 text-xs text-apagado">Cada atributo recebe um dado de d4 a d12, escolhido na ficha.</p>
+        <div className="mt-3">
+          <ConsultaEscala tipo="atributo" />
         </div>
       </section>
 
@@ -315,41 +316,9 @@ function EditorModelo({
       </section>
 
       <section>
-        <div className="mb-2 flex items-center justify-between">
-          <h3 className="font-titulo text-lg font-semibold">Graduações de perícia</h3>
-          <button className="botao-secundario py-1.5 text-xs" onClick={() => mudar({ graus: [...m.graus, { id: novoId(), nome: '', valor: null }] })}>
-            <Plus className="size-3.5" /> Graduação
-          </button>
-        </div>
-        <p className="mb-2 text-xs text-apagado">Na ordem do material. A primeira é aplicada por padrão em fichas novas. Deixe o valor vazio se o material não definir um número.</p>
-        <div className="flex flex-col gap-2">
-          {m.graus.map((g, i) => (
-            <div key={g.id} className="flex gap-2">
-              <input
-                className="campo flex-1"
-                placeholder="Nome da graduação"
-                value={g.nome}
-                onChange={(e) => mudar({ graus: m.graus.map((x, j) => (j === i ? { ...x, nome: e.target.value } : x)) })}
-                aria-label="Nome da graduação"
-              />
-              <input
-                type="number"
-                className="campo w-24"
-                placeholder="Valor"
-                value={g.valor ?? ''}
-                onChange={(e) => mudar({ graus: m.graus.map((x, j) => (j === i ? { ...x, valor: numOuNulo(e.target.value) } : x)) })}
-                aria-label="Valor da graduação"
-              />
-              <button className="botao-fantasma px-2" onClick={() => mudar({ graus: m.graus.filter((_, j) => j !== i) })} aria-label="Remover graduação">
-                <Trash2 className="size-4" />
-              </button>
-            </div>
-          ))}
-        </div>
-        <label className="mt-3 flex items-center gap-2 text-sm">
-          <input type="checkbox" className="size-4 accent-[#b32a2a]" checked={m.periciaComValor} onChange={(e) => mudar({ periciaComValor: e.target.checked })} />
-          Exibir também um campo numérico livre em cada perícia
-        </label>
+        <h3 className="mb-1 font-titulo text-lg font-semibold">Escala das perícias</h3>
+        <p className="mb-2 text-xs text-apagado">Fixa, conforme o material Alpha: cada perícia recebe um dado de d4 a d12. O treinamento começa no d6. Perícias novas começam em d4 (Destreinado).</p>
+        <ConsultaEscala tipo="pericia" abertoInicial />
       </section>
 
       <section className="grid gap-4 md:grid-cols-3">

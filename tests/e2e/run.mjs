@@ -113,13 +113,7 @@ try {
       nome: 'Modelo de teste E2E (não oficial)',
       fonte: 'Gerado pelo teste automatizado',
       atributos: [1, 2, 3, 4, 5].map((n) => ({ id: `a${n}`, nome: `Atributo de teste ${n}`, sigla: `AT${n}` })),
-      atributoMin: 0,
-      atributoMax: 5,
       pericias: [1, 2, 3, 4, 5, 6].map((n) => ({ id: `p${n}`, nome: `Perícia de teste ${n}`, atributoId: `a${((n - 1) % 5) + 1}` })),
-      graus: [
-        { id: 'g0', nome: 'Grau de teste 0', valor: 0 },
-        { id: 'g1', nome: 'Grau de teste 1', valor: 1 },
-      ],
       vocacoes: ['Vocação de teste'],
       perfis: ['Perfil de teste'],
     };
@@ -179,8 +173,26 @@ try {
     await pj.locator('img[alt="Retrato de Ronan Vasconcelos"]').first().waitFor();
     await pj.getByLabel('Apelido (opcional)').fill('Corvo');
     await pj.getByLabel('Vocação').fill('Vocação de teste');
-    await pj.getByRole('button', { name: 'Aumentar Atributo de teste 1' }).click();
-    await pj.getByRole('button', { name: 'Aumentar Atributo de teste 1' }).click();
+    // Atributo: seletor de cinco dados, com a classificação ao lado.
+    const grupoA1 = pj.getByRole('radiogroup', { name: 'Dado de Atributo de teste 1' });
+    assert.equal(await grupoA1.getByRole('radio').count(), 5);
+    assert.deepEqual(await grupoA1.getByRole('radio').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), [
+      'd4 — Abaixo da média',
+      'd6 — Média humana',
+      'd8 — Acima da média',
+      'd10 — Muito acima da média',
+      'd12 — Ápice humano',
+    ]);
+    await grupoA1.getByRole('radio', { name: 'd8 — Acima da média' }).click();
+    await pj.locator('[data-atributo="a1"]').getByText('Uma pessoa talentosa ou treinada.').waitFor();
+    // Perícia: começa em d4 (Destreinado); d8 = Especialista e conta como treinada.
+    const grupoP1 = pj.getByRole('radiogroup', { name: 'Dado de Perícia de teste 1' });
+    assert.equal(await grupoP1.getByRole('radio', { name: 'd4 — Destreinado' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await pj.locator('[data-pericia="p1"] [data-treinada]').count(), 0);
+    await grupoP1.getByRole('radio', { name: 'd8 — Especialista' }).click();
+    await pj.locator('[data-pericia="p1"]').getByText('d8 · Especialista').waitFor();
+    await pj.locator('[data-pericia="p1"] [data-treinada]').waitFor();
+    await pj.locator('[data-contagem-treinadas="1"]').waitFor();
     await pj.locator('[data-estado-salvamento="salvo"]').waitFor({ timeout: 10000 });
     await pj.getByRole('tab', { name: 'Habilidades' }).click();
     await pj.getByRole('button', { name: 'Adicionar habilidade' }).click();
@@ -199,7 +211,11 @@ try {
     await pj.getByRole('tab', { name: 'Habilidades' }).click();
     await pj.getByText('Faro investigativo').waitFor();
     await pj.getByRole('tab', { name: 'Visão geral' }).click();
-    assert.equal(await pj.getByLabel('Valor de Atributo de teste 1').inputValue(), '2');
+    assert.equal(
+      await pj.getByRole('radiogroup', { name: 'Dado de Atributo de teste 1' }).getByRole('radio', { name: 'd8 — Acima da média' }).getAttribute('aria-checked'),
+      'true',
+    );
+    await pj.locator('[data-pericia="p1"]').getByText('d8 · Especialista').waitFor();
   });
 
   await passo('jogador sofre 5 de dano: pendente → confirmado, e o mestre vê na hora', async () => {
@@ -252,11 +268,21 @@ try {
 
   await passo('mestre abre a ficha completa e consulta atributos e perícias', async () => {
     const cartao = pm.locator(`[data-cartao-personagem="${pid}"]`);
+    await cartao.locator('[data-dados-cartao]').getByText('1 perícia treinada').waitFor();
     await cartao.getByRole('button', { name: 'Atributos e perícias' }).click();
-    await pm.getByRole('dialog').getByText('Perícia de teste 1').waitFor();
+    const consulta = pm.getByRole('dialog');
+    await consulta.locator('[data-consulta-pericia="p1"]').getByText('d8 · Especialista').waitFor();
+    await consulta.locator('[data-consulta-atributo="a1"]').getByText('d8 · Acima da média').waitFor();
+    await pm.waitForTimeout(400); // fim da animação do modal
+    await pm.screenshot({ path: `${PASTA}/10-consulta-mestre.png` });
     await pm.keyboard.press('Escape');
     await cartao.getByRole('link', { name: 'Abrir ficha' }).click();
     await pm.getByText('Controles do mestre').waitFor();
+    // O mestre muda o dado de uma perícia e o jogador vê na hora.
+    await pm.getByRole('radiogroup', { name: 'Dado de Perícia de teste 2' }).getByRole('radio', { name: 'd6 — Treinado' }).click();
+    await pj.locator('[data-pericia="p2"]').getByText('d6 · Treinado').waitFor();
+    await pj.locator('[data-pericia="p2"] [data-treinada]').waitFor();
+    await pj.locator('[data-contagem-treinadas="2"]').waitFor();
     await pm.getByText('Jogador: Ana Ribeiro').first().waitFor();
     await pm.screenshot({ path: `${PASTA}/05-ficha-pelo-mestre.png` });
     await pm.goBack();

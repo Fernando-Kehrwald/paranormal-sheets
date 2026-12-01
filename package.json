@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "emulators": "firebase emulators:start --only auth,firestore --project demo-paranormal",
+    "test:unit": "vitest run tests/unidade",
     "test:rules": "firebase emulators:exec --only firestore --project demo-paranormal \"vitest run tests/rules\"",
     "test:e2e": "firebase emulators:exec --only auth,firestore --project demo-paranormal \"node tests/e2e/run.mjs\""
   },

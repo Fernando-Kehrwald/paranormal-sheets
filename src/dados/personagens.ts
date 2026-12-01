@@ -12,6 +12,8 @@ import {
   serverTimestamp,
   updateDoc,
   where,
+  deleteField,
+  FieldPath,
   writeBatch,
   type DocumentData,
   type DocumentReference,
@@ -19,6 +21,8 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { ModeloRegras } from '../regras/modelo';
+import { ehDado, type Dado } from '../regras/dados';
+import { converterFicha } from '../regras/conversao';
 import type {
   Ator,
   AtributoFicha,
@@ -34,10 +38,6 @@ export const LIMITE_RECURSO = 9999;
 export function regrasDoModelo(m: ModeloRegras): RegrasFicha {
   return {
     modeloNome: m.nome,
-    atributoMin: m.atributoMin,
-    atributoMax: m.atributoMax,
-    graus: m.graus,
-    periciaComValor: m.periciaComValor,
     perfis: m.perfis,
     vocacoes: m.vocacoes,
     categoriasHabilidade: m.categoriasHabilidade,
@@ -48,31 +48,37 @@ export function regrasDoModelo(m: ModeloRegras): RegrasFicha {
   };
 }
 
-/** Atributos iniciais: o valor parte do mínimo do modelo (ou 0 se não houver). */
 export function atributosDoModelo(m: ModeloRegras): AtributoFicha[] {
-  return m.atributos.map((a) => ({ id: a.id, nome: a.nome, sigla: a.sigla, valor: m.atributoMin ?? 0 }));
+  return m.atributos.map((a) => ({ id: a.id, nome: a.nome, sigla: a.sigla }));
 }
 
 export function periciasDoModelo(m: ModeloRegras): PericiaFicha[] {
-  return m.pericias.map((p) => ({
-    id: p.id,
-    nome: p.nome,
-    atributoId: p.atributoId,
-    grauId: m.graus[0]?.id ?? '',
-    valor: m.periciaComValor ? 0 : null,
-  }));
+  return m.pericias.map((p) => ({ id: p.id, nome: p.nome, atributoId: p.atributoId }));
+}
+
+/**
+ * Dados iniciais: perícias começam em d4 (Destreinado, base da escala);
+ * atributos começam sem dado, para o jogador escolher conforme a criação.
+ */
+export function dadosIniciaisPericias(pericias: PericiaFicha[]): Record<string, Dado> {
+  return Object.fromEntries(pericias.map((p) => [p.id, 'd4' as Dado]));
 }
 
 /**
  * Acrescenta à ficha os atributos/perícias do modelo que ainda não existem,
- * sem alterar valores já preenchidos.
+ * sem alterar dados já escolhidos.
  */
-export function mesclarModelo(p: Personagem, m: ModeloRegras): Pick<Personagem, 'atributos' | 'pericias' | 'regras'> {
+export function mesclarModelo(p: Personagem, m: ModeloRegras): Pick<Personagem, 'atributos' | 'pericias' | 'regras'> & { novasPericias: PericiaFicha[] } {
   const atributos = [...p.atributos];
   for (const a of atributosDoModelo(m)) if (!atributos.some((x) => x.id === a.id)) atributos.push(a);
   const pericias = [...p.pericias];
-  for (const s of periciasDoModelo(m)) if (!pericias.some((x) => x.id === s.id)) pericias.push(s);
-  return { atributos, pericias, regras: regrasDoModelo(m) };
+  const novasPericias: PericiaFicha[] = [];
+  for (const s of periciasDoModelo(m))
+    if (!pericias.some((x) => x.id === s.id)) {
+      pericias.push(s);
+      novasPericias.push(s);
+    }
+  return { atributos, pericias, regras: regrasDoModelo(m), novasPericias };
 }
 
 const numero = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -81,6 +87,7 @@ const lista = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
 
 export function paraPersonagem(id: string, d: DocumentData): Personagem {
   const regras = (d.regras ?? {}) as Partial<RegrasFicha>;
+  const conv = converterFicha(d);
   return {
     id,
     donoId: texto(d.donoId),
@@ -94,16 +101,15 @@ export function paraPersonagem(id: string, d: DocumentData): Personagem {
     observacoes: texto(d.observacoes),
     inventario: texto(d.inventario),
     estilo: d.estilo === 'dossie' || d.estilo === 'ritual' ? d.estilo : 'arquivo',
-    atributos: lista(d.atributos),
-    pericias: lista(d.pericias),
+    atributos: conv.atributos,
+    pericias: conv.pericias,
+    dadosAtributos: conv.dadosAtributos,
+    dadosPericias: conv.dadosPericias,
+    precisaMigrar: conv.precisaMigrar,
     habilidades: lista(d.habilidades),
     equipamentos: lista(d.equipamentos),
     regras: {
       modeloNome: texto(regras.modeloNome),
-      atributoMin: regras.atributoMin ?? null,
-      atributoMax: regras.atributoMax ?? null,
-      graus: lista(regras.graus),
-      periciaComValor: regras.periciaComValor === true,
       perfis: lista(regras.perfis),
       vocacoes: lista(regras.vocacoes),
       categoriasHabilidade: lista(regras.categoriasHabilidade),
@@ -148,6 +154,8 @@ export async function criarPersonagem(db: Firestore, dono: Ator, dados: NovaFich
     estilo: 'arquivo',
     atributos: atributosDoModelo(dados.modelo),
     pericias: periciasDoModelo(dados.modelo),
+    dadosAtributos: {},
+    dadosPericias: dadosIniciaisPericias(periciasDoModelo(dados.modelo)),
     habilidades: [],
     equipamentos: [],
     regras: regrasDoModelo(dados.modelo),
@@ -187,6 +195,60 @@ export type CamposEditaveis = Partial<
 
 export async function salvarCampos(db: Firestore, pid: string, campos: CamposEditaveis): Promise<void> {
   await updateDoc(doc(db, 'personagens', pid), { ...campos, atualizadoEm: serverTimestamp() });
+}
+
+/**
+ * Grava o dado de UM atributo ou perícia (caminho de campo individual), para
+ * que mestre e jogador possam alterar dados diferentes ao mesmo tempo sem
+ * sobrescrever um ao outro. `null` remove a escolha.
+ */
+export async function definirDado(
+  db: Firestore,
+  pid: string,
+  tipo: 'atributo' | 'pericia',
+  id: string,
+  dado: Dado | null,
+): Promise<void> {
+  if (dado !== null && !ehDado(dado)) throw new Error('Dado inválido.');
+  await updateDoc(
+    doc(db, 'personagens', pid),
+    new FieldPath(tipo === 'atributo' ? 'dadosAtributos' : 'dadosPericias', id),
+    dado ?? deleteField(),
+    'atualizadoEm',
+    serverTimestamp(),
+  );
+}
+
+/** Define vários dados de uma vez (ex.: perícias novas vindas de um modelo). */
+export async function definirDados(db: Firestore, pid: string, tipo: 'atributo' | 'pericia', dados: Record<string, Dado>): Promise<void> {
+  const entradas = Object.entries(dados);
+  if (!entradas.length) return;
+  const campo = tipo === 'atributo' ? 'dadosAtributos' : 'dadosPericias';
+  const args: unknown[] = [];
+  for (const [id, d] of entradas.slice(1)) args.push(new FieldPath(campo, id), d);
+  await updateDoc(doc(db, 'personagens', pid), new FieldPath(campo, entradas[0][0]), entradas[0][1], ...args, 'atualizadoEm', serverTimestamp());
+}
+
+/**
+ * Regrava uma ficha antiga no formato de dados: atributos/perícias sem os
+ * campos numéricos antigos, dados convertidos nos mapas e campos sem
+ * correspondência preservados em `valorAnterior` com `revisar: true`.
+ */
+export async function migrarFicha(db: Firestore, p: Personagem): Promise<void> {
+  const limpar = <T extends { valorAnterior?: string; revisar?: boolean }>(x: T) => {
+    const r: Record<string, unknown> = { ...x };
+    if (!r.valorAnterior) delete r.valorAnterior;
+    if (!r.revisar) delete r.revisar;
+    return r;
+  };
+  await updateDoc(doc(db, 'personagens', p.id), {
+    atributos: p.atributos.map(limpar),
+    pericias: p.pericias.map(limpar),
+    dadosAtributos: p.dadosAtributos,
+    dadosPericias: p.dadosPericias,
+    regras: p.regras,
+    atualizadoEm: serverTimestamp(),
+  });
 }
 
 export type OperacaoRecurso = { tipo: 'delta'; valor: number } | { tipo: 'definir'; valor: number };

@@ -25,9 +25,9 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { criarMesa, entrarNaMesa, novoCodigo, paraMesa, removerJogador, sairDaMesa, vincularPersonagem } from '../../src/dados/mesas';
-import { ajustarRecurso, criarPersonagem, definirMaximo, excluirPersonagem, salvarCampos } from '../../src/dados/personagens';
+import { ajustarRecurso, criarPersonagem, definirDado, definirMaximo, excluirPersonagem, migrarFicha, paraPersonagem, salvarCampos } from '../../src/dados/personagens';
 import { salvarImagem } from '../../src/dados/imagens';
-import { modeloVazio } from '../../src/regras/modelo';
+import { modeloVazio, type ModeloRegras } from '../../src/regras/modelo';
 import type { Ator, Membro } from '../../src/tipos';
 
 const PROJETO = 'demo-paranormal';
@@ -353,5 +353,85 @@ describe('imagens', () => {
     await salvarImagem(dbMestre, { tipo: 'capa', mesaId }, { base64: 'AAAA', tipo: 'image/webp' });
     await negado(salvarImagem(dbA, { tipo: 'capa', mesaId }, { base64: 'AAAA', tipo: 'image/webp' }));
     expect((await getDoc(doc(dbA, 'mesas', mesaId, 'imagens', 'capa'))).exists()).toBe(true);
+  });
+});
+
+describe('escala de dados (atributos e perícias)', () => {
+  const modelo: ModeloRegras = {
+    ...modeloVazio('Teste'),
+    atributos: [
+      { id: 'a1', nome: 'Atributo 1', sigla: 'A1' },
+      { id: 'a2', nome: 'Atributo 2', sigla: 'A2' },
+    ],
+    pericias: [
+      { id: 'p1', nome: 'Perícia 1', atributoId: 'a1' },
+      { id: 'p2', nome: 'Perícia 2', atributoId: 'a2' },
+    ],
+  };
+
+  it('ficha nova: perícias em d4, atributos sem dado; aceita os cinco dados', async () => {
+    const pid = await criarPersonagem(dbA, jogadorA, { nome: 'Dados', modelo, pvMax: 10, pdMax: 5 });
+    let d = (await getDoc(doc(dbA, 'personagens', pid))).data()!;
+    expect(d.dadosPericias).toEqual({ p1: 'd4', p2: 'd4' });
+    expect(d.dadosAtributos).toEqual({});
+    for (const dado of ['d4', 'd6', 'd8', 'd10', 'd12'] as const) await definirDado(dbA, pid, 'atributo', 'a1', dado);
+    await definirDado(dbA, pid, 'pericia', 'p2', 'd8');
+    d = (await getDoc(doc(dbA, 'personagens', pid))).data()!;
+    expect(d.dadosAtributos).toEqual({ a1: 'd12' });
+    expect(d.dadosPericias).toEqual({ p1: 'd4', p2: 'd8' });
+    await definirDado(dbA, pid, 'atributo', 'a1', null);
+    expect((await getDoc(doc(dbA, 'personagens', pid))).data()!.dadosAtributos).toEqual({});
+  });
+
+  it('recusa qualquer valor fora de d4, d6, d8, d10 e d12', async () => {
+    const pid = await criarPersonagem(dbA, jogadorA, { nome: 'Dados', modelo, pvMax: 10, pdMax: 5 });
+    for (const ruim of ['d20', 'D8', 'd3', '8', 8, 6, null, true]) {
+      await negado(updateDoc(doc(dbA, 'personagens', pid), { 'dadosAtributos.a1': ruim }));
+      await negado(updateDoc(doc(dbA, 'personagens', pid), { 'dadosPericias.p1': ruim }));
+    }
+    await negado(updateDoc(doc(dbA, 'personagens', pid), { dadosPericias: 'd8' }));
+    await negado(updateDoc(doc(dbA, 'personagens', pid), { dadosAtributos: ['d8'] }));
+  });
+
+  it('mestre altera o dado do jogador; outro jogador da mesa não', async () => {
+    const { codigo, mesaId } = await cenarioBase();
+    const pid = await criarPersonagem(dbB, jogadorB, { nome: 'Bia', modelo, pvMax: 10, pdMax: 5 });
+    await entrarNaMesa(dbB, jogadorB, codigo);
+    await vincularPersonagem(dbB, jogadorB, mesaId, pid);
+    await definirDado(dbMestre, pid, 'pericia', 'p1', 'd10');
+    expect((await getDoc(doc(dbB, 'personagens', pid))).data()!.dadosPericias.p1).toBe('d10');
+    await negado(definirDado(dbA, pid, 'pericia', 'p1', 'd12'));
+    await negado(definirDado(dbX, pid, 'atributo', 'a1', 'd12'));
+  });
+
+  it('converte ficha antiga com correspondência e preserva/sinaliza o resto', async () => {
+    const pid = await criarPersonagem(dbA, jogadorA, { nome: 'Antiga', modelo, pvMax: 10, pdMax: 5 });
+    // Simula o formato anterior (valores numéricos e graduação configurável).
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc(`personagens/${pid}`).update({
+        atributos: [
+          { id: 'a1', nome: 'Atributo 1', sigla: 'A1', valor: 8 },
+          { id: 'a2', nome: 'Atributo 2', sigla: 'A2', valor: 3 },
+        ],
+        pericias: [
+          { id: 'p1', nome: 'Perícia 1', atributoId: 'a1', grauId: 'g2', valor: null },
+          { id: 'p2', nome: 'Perícia 2', atributoId: 'a2', grauId: 'g9', valor: 5 },
+        ],
+        regras: { modeloNome: 'Antigo', atributoMin: 0, atributoMax: 5, graus: [{ id: 'g2', nome: 'Especialista', valor: null }, { id: 'g9', nome: 'Veterano', valor: 2 }], periciaComValor: true },
+        dadosAtributos: {},
+        dadosPericias: {},
+      });
+    });
+    const p = paraPersonagem(pid, (await getDoc(doc(dbA, 'personagens', pid))).data()!);
+    expect(p.precisaMigrar).toBe(true);
+    await migrarFicha(dbA, p);
+    const d = (await getDoc(doc(dbA, 'personagens', pid))).data()!;
+    expect(d.dadosAtributos).toEqual({ a1: 'd8' });
+    expect(d.dadosPericias).toEqual({ p1: 'd8' });
+    expect(d.atributos[1]).toEqual({ id: 'a2', nome: 'Atributo 2', sigla: 'A2', valorAnterior: 'Valor 3', revisar: true });
+    expect(d.pericias[1]).toMatchObject({ id: 'p2', revisar: true, valorAnterior: 'Graduação Veterano (2) · Valor 5' });
+    expect(d.atributos[0]).not.toHaveProperty('valor');
+    expect(d.regras).not.toHaveProperty('graus');
+    expect(paraPersonagem(pid, d).precisaMigrar).toBe(false);
   });
 });

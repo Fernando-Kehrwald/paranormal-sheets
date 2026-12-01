@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -22,7 +22,9 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { db } from '../../firebase';
-import { definirMaximo, salvarCampos } from '../../dados/personagens';
+import { definirDado, definirMaximo, migrarFicha, salvarCampos } from '../../dados/personagens';
+import type { Dado } from '../../regras/dados';
+import { IconeDado } from '../Dado';
 import { mensagemErro } from '../../dados/erros';
 import { useImagem, usePersonagem } from '../../ganchos/dados';
 import { useRascunhoFicha, type EstadoSalvamento } from '../../ganchos/rascunho';
@@ -78,6 +80,26 @@ export function FichaCompleta({ pid, ator, mesa }: { pid: string; ator: Ator; me
   const retrato = useImagem(ficha?.retratoVersao ? { tipo: 'retrato', personagemId: pid } : null, ficha?.retratoVersao ?? 0);
   const avisar = useAvisos();
 
+  // Fichas antigas: converte para a escala de dados assim que alguém com
+  // permissão de edição abre a ficha (uma vez por sessão).
+  const podeEditarServidor = !!servidor && (servidor.donoId === ator.uid || (!!mesa && mesa.mestreId === ator.uid && servidor.mesaId === mesa.id));
+  const migrada = useRef<string | null>(null);
+  useEffect(() => {
+    if (!servidor?.precisaMigrar || !podeEditarServidor || migrada.current === servidor.id) return;
+    migrada.current = servidor.id;
+    const pendentes = [...servidor.atributos, ...servidor.pericias].filter((x) => x.revisar).length;
+    migrarFicha(db(), servidor)
+      .then(() =>
+        avisar(
+          pendentes
+            ? `Ficha convertida para a escala de dados. ${pendentes} campo(s) sem correspondência foram marcados para revisão.`
+            : 'Ficha convertida para a escala de dados.',
+          pendentes ? 'info' : 'sucesso',
+        ),
+      )
+      .catch((e) => avisar(mensagemErro(e), 'erro'));
+  }, [servidor, podeEditarServidor, avisar]);
+
   if (carregando) return <Carregando texto="Abrindo a ficha…" />;
   if (erro)
     return (
@@ -93,6 +115,21 @@ export function FichaCompleta({ pid, ator, mesa }: { pid: string; ator: Ator; me
   const r = ficha.regras;
 
   const abas = ABAS.filter((a) => a.id !== 'configuracoes' || editavel);
+  const paraRevisar = [...ficha.atributos, ...ficha.pericias].filter((x) => x.revisar).length;
+
+  /** Dado escolhido: grava na hora e, se o campo estava em revisão, conclui a revisão. */
+  const aoDefinirDado = (tipo: 'atributo' | 'pericia', id: string, dado: Dado) => {
+    const semRevisao = <T extends { id: string; valorAnterior?: string; revisar?: boolean }>(x: T): T => {
+      if (x.id !== id || !x.revisar) return x;
+      const { valorAnterior: _v, revisar: _r, ...resto } = x;
+      void _v;
+      void _r;
+      return resto as T;
+    };
+    if (tipo === 'atributo' && ficha.atributos.some((a) => a.id === id && a.revisar)) alterar({ atributos: ficha.atributos.map(semRevisao) });
+    if (tipo === 'pericia' && ficha.pericias.some((p) => p.id === id && p.revisar)) alterar({ pericias: ficha.pericias.map(semRevisao) });
+    definirDado(db(), ficha.id, tipo, id, dado).catch((e) => avisar(mensagemErro(e), 'erro'));
+  };
 
   return (
     <div className={cx('flex flex-col gap-5', `ficha-${ficha.estilo}`)} data-ficha={ficha.id}>
@@ -157,9 +194,16 @@ export function FichaCompleta({ pid, ator, mesa }: { pid: string; ator: Ator; me
             </p>
             <div className="mt-4 hidden flex-wrap gap-2 sm:flex">
               {ficha.atributos.slice(0, 6).map((a) => (
-                <div key={a.id} className="ficha-bloco min-w-16 rounded-lg border px-3 py-1.5 text-center">
+                <div key={a.id} className="ficha-bloco min-w-16 rounded-lg border px-3 py-1.5 text-center" title={a.nome}>
                   <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-suave">{a.sigla}</p>
-                  <p className="font-titulo text-xl font-bold tabular-nums">{a.valor}</p>
+                  {ficha.dadosAtributos[a.id] ? (
+                    <p className="flex items-center justify-center gap-1 text-base font-bold">
+                      <IconeDado dado={ficha.dadosAtributos[a.id]} className="ficha-acento size-4" />
+                      {ficha.dadosAtributos[a.id]}
+                    </p>
+                  ) : (
+                    <p className="font-titulo text-lg text-apagado">—</p>
+                  )}
                 </div>
               ))}
             </div>
@@ -203,6 +247,15 @@ export function FichaCompleta({ pid, ator, mesa }: { pid: string; ator: Ator; me
       <div className="cartao p-4 sm:p-6" role="tabpanel">
         {aba === 'visao' && (
           <div className="flex flex-col gap-7">
+            {paraRevisar > 0 && (
+              <p className="flex items-start gap-2 rounded-lg border border-alerta/50 bg-alerta/10 px-3 py-2 text-sm text-alerta" role="status" data-aviso-revisao>
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+                <span>
+                  {paraRevisar} campo(s) desta ficha vieram do formato antigo sem correspondência na escala de dados. O valor anterior foi preservado; escolha o
+                  dado de cada um para concluir a revisão.
+                </span>
+              </p>
+            )}
             <section>
               <h2 className="mb-3 flex items-center gap-2 font-titulo text-xl font-semibold">
                 <IdCard className="ficha-acento size-5" /> Identificação
@@ -302,13 +355,13 @@ export function FichaCompleta({ pid, ator, mesa }: { pid: string; ator: Ator; me
               <h2 className="mb-3 flex items-center gap-2 font-titulo text-xl font-semibold">
                 <Hexagon className="ficha-acento size-5" /> Atributos
               </h2>
-              <Atributos ficha={ficha} alterar={alterar} editavel={editavel} />
+              <Atributos ficha={ficha} alterar={alterar} editavel={editavel} aoDefinirDado={aoDefinirDado} />
             </section>
             <section>
               <h2 className="mb-3 flex items-center gap-2 font-titulo text-xl font-semibold">
                 <BookOpen className="ficha-acento size-5" /> Perícias
               </h2>
-              <Pericias ficha={ficha} alterar={alterar} editavel={editavel} />
+              <Pericias ficha={ficha} alterar={alterar} editavel={editavel} aoDefinirDado={aoDefinirDado} />
             </section>
           </div>
         )}

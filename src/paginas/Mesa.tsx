@@ -28,6 +28,8 @@ import { mensagemErro } from '../dados/erros';
 import { ControleRecursoCompacto } from '../componentes/ControleRecurso';
 import { LinhaHistorico } from '../componentes/ficha/Historico';
 import { ConfigMesa } from '../componentes/ConfigMesa';
+import { IconeDado, RotuloDado } from '../componentes/Dado';
+import { DADOS, periciaTreinada } from '../regras/dados';
 import { Carregando, Cartao, Confirmar, cx, MensagemErro, Modal, Retrato, TituloSecao, useAvisos, Vazio } from '../componentes/ui';
 import { plural } from '../lib/formato';
 import type { Ator, Membro, Mesa, Personagem } from '../tipos';
@@ -301,6 +303,26 @@ function CartaoJogador({
       {ficha === 'erro' && <p className="mt-3 text-sm text-sangue-claro">Não foi possível carregar esta ficha.</p>}
       {membro.personagemId && ficha === undefined && <p className="mt-3 text-sm text-suave">Carregando ficha…</p>}
       {!membro.personagemId && <p className="mt-3 rounded-lg border border-dashed border-borda-forte px-3 py-2 text-sm text-suave">O jogador ainda não vinculou uma ficha.</p>}
+      {p && p.atributos.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-1.5" data-dados-cartao>
+          {p.atributos.map((a) => (
+            <span key={a.id} className="etiqueta border-borda-forte bg-black/20 text-suave" title={a.nome}>
+              {a.sigla}
+              {p.dadosAtributos[a.id] ? (
+                <span className="inline-flex items-center gap-0.5 font-semibold text-texto">
+                  <IconeDado dado={p.dadosAtributos[a.id]} className="size-3 text-sangue-claro" />
+                  {p.dadosAtributos[a.id]}
+                </span>
+              ) : (
+                <span className="text-apagado">—</span>
+              )}
+            </span>
+          ))}
+          <span className="etiqueta border-sucesso/40 text-sucesso">
+            {plural(p.pericias.filter((s) => periciaTreinada(p.dadosPericias[s.id])).length, 'perícia treinada', 'perícias treinadas')}
+          </span>
+        </div>
+      )}
       {p && (
         <>
           <div className="mt-3 flex flex-col gap-1">
@@ -346,39 +368,52 @@ function CartaoJogador({
 
 function ConsultaRapida({ aberto, aoFechar, p }: { aberto: boolean; aoFechar: () => void; p: Personagem }) {
   const siglas = new Map(p.atributos.map((a) => [a.id, a.sigla]));
-  const graus = new Map(p.regras.graus.map((g) => [g.id, g.nome]));
+  const [soTreinadas, setSoTreinadas] = useState(false);
+  const posicao = (id: string) => (p.dadosPericias[id] ? DADOS.indexOf(p.dadosPericias[id]) : -1);
+  const pericias = [...p.pericias]
+    .filter((s) => !soTreinadas || periciaTreinada(p.dadosPericias[s.id]))
+    .sort((a, b) => posicao(b.id) - posicao(a.id) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const treinadas = p.pericias.filter((s) => periciaTreinada(p.dadosPericias[s.id])).length;
   return (
-    <Modal aberto={aberto} aoFechar={aoFechar} titulo={`${p.nome} — atributos e perícias`} largura="max-w-2xl">
+    <Modal aberto={aberto} aoFechar={aoFechar} titulo={`${p.nome} — atributos e perícias`} largura="max-w-3xl">
       {p.atributos.length === 0 ? (
         <p className="text-sm text-suave">Sem atributos definidos.</p>
       ) : (
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {p.atributos.map((a) => (
-            <div key={a.id} className="rounded-lg border border-borda bg-fundo/50 p-2 text-center">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-suave">{a.sigla}</p>
-              <p className="font-titulo text-2xl font-bold">{a.valor}</p>
-              <p className="truncate text-[11px] text-apagado">{a.nome}</p>
+            <div key={a.id} className="rounded-lg border border-borda bg-fundo/50 p-2.5" data-consulta-atributo={a.id}>
+              <p className="truncate text-[10px] font-semibold uppercase tracking-[0.2em] text-suave">
+                {a.sigla} · <span className="normal-case tracking-normal">{a.nome}</span>
+              </p>
+              <div className="mt-1">
+                <RotuloDado dado={p.dadosAtributos[a.id]} tipo="atributo" />
+              </div>
+              {a.revisar && <p className="mt-1 text-[11px] text-alerta">Revisar (antes: {a.valorAnterior})</p>}
             </div>
           ))}
         </div>
       )}
-      <h3 className="mb-2 mt-5 font-titulo text-lg font-semibold">Perícias</h3>
+      <div className="mb-2 mt-5 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-titulo text-lg font-semibold">
+          Perícias <span className="font-sans text-sm font-normal text-suave">({plural(treinadas, 'treinada', 'treinadas')})</span>
+        </h3>
+        <label className="flex items-center gap-2 text-sm text-suave">
+          <input type="checkbox" className="size-4 accent-[#b32a2a]" checked={soTreinadas} onChange={(e) => setSoTreinadas(e.target.checked)} />
+          Somente treinadas
+        </label>
+      </div>
       {p.pericias.length === 0 ? (
         <p className="text-sm text-suave">Sem perícias definidas.</p>
       ) : (
-        <ul className="grid gap-x-4 sm:grid-cols-2">
-          {[...p.pericias]
-            .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
-            .map((s) => (
-              <li key={s.id} className="flex items-center justify-between gap-2 border-b border-borda py-1.5 text-sm">
-                <span>
-                  {s.nome} <span className="text-xs text-apagado">({siglas.get(s.atributoId) ?? '—'})</span>
-                </span>
-                <span className="text-suave">
-                  {[graus.get(s.grauId), s.valor !== null && p.regras.periciaComValor ? String(s.valor) : null].filter(Boolean).join(' · ') || '—'}
-                </span>
-              </li>
-            ))}
+        <ul className="grid gap-x-5 sm:grid-cols-2">
+          {pericias.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-borda py-1.5 text-sm" data-consulta-pericia={s.id}>
+              <span>
+                {s.nome} <span className="text-xs text-apagado">({siglas.get(s.atributoId) ?? '—'})</span>
+              </span>
+              <RotuloDado dado={p.dadosPericias[s.id]} tipo="pericia" />
+            </li>
+          ))}
         </ul>
       )}
     </Modal>

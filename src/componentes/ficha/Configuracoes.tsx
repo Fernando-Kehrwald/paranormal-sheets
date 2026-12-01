@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookOpenText, Palette, Plus, Trash2, Wrench } from 'lucide-react';
 import { db } from '../../firebase';
-import { excluirPersonagem, mesclarModelo } from '../../dados/personagens';
+import { definirDado, definirDados, excluirPersonagem, mesclarModelo } from '../../dados/personagens';
+import type { Dado } from '../../regras/dados';
 import { mensagemErro } from '../../dados/erros';
 import { useModelos } from '../../ganchos/dados';
 import { MODELO_PADRAO } from '../../regras/padrao';
@@ -34,8 +35,12 @@ export function Configuracoes({ ficha, alterar, editavel, ator, mesa }: PropsSec
   const aplicar = () => {
     const m = opcoes.find((o) => o.id === modeloSel);
     if (!m) return;
-    alterar(mesclarModelo(ficha, m));
-    avisar(`Modelo “${m.nome}” aplicado. Valores já preenchidos foram mantidos.`, 'sucesso');
+    const { novasPericias, ...campos } = mesclarModelo(ficha, m);
+    alterar(campos);
+    // Perícias novas começam em d4 (Destreinado); atributos novos, sem dado.
+    const iniciais = Object.fromEntries(novasPericias.filter((p) => !ficha.dadosPericias[p.id]).map((p) => [p.id, 'd4' as Dado]));
+    definirDados(db(), ficha.id, 'pericia', iniciais).catch((e) => avisar(mensagemErro(e), 'erro'));
+    avisar(`Modelo “${m.nome}” aplicado. Dados já escolhidos foram mantidos.`, 'sucesso');
   };
 
   const atualizarAtributo = (id: string, campo: 'nome' | 'sigla', valor: string) =>
@@ -77,7 +82,7 @@ export function Configuracoes({ ficha, alterar, editavel, ator, mesa }: PropsSec
           </h3>
           <p className="mb-3 text-sm text-suave">
             Modelo atual: <strong className="text-texto">{ficha.regras.modeloNome || 'nenhum'}</strong>. Aplicar um modelo acrescenta os atributos e perícias que
-            faltam e atualiza graduações, perfis e vocações sugeridos — sem apagar valores já preenchidos.
+            faltam (perícias novas começam em d4, Destreinado) e atualiza perfis e vocações sugeridos — sem alterar dados já escolhidos.
           </p>
           <div className="flex flex-wrap gap-2">
             <select className="campo w-auto min-w-60 flex-1" value={modeloSel} onChange={(e) => setModeloSel(e.target.value)} aria-label="Escolher modelo de regras">
@@ -110,7 +115,7 @@ export function Configuracoes({ ficha, alterar, editavel, ator, mesa }: PropsSec
                 <button
                   type="button"
                   className="botao-fantasma py-1 text-xs"
-                  onClick={() => alterar({ atributos: [...ficha.atributos, { id: novoId(), nome: 'Novo atributo', sigla: 'NOV', valor: ficha.regras.atributoMin ?? 0 }] })}
+                  onClick={() => alterar({ atributos: [...ficha.atributos, { id: novoId(), nome: 'Novo atributo', sigla: 'NOV' }] })}
                 >
                   <Plus className="size-3.5" /> Adicionar
                 </button>
@@ -120,34 +125,16 @@ export function Configuracoes({ ficha, alterar, editavel, ator, mesa }: PropsSec
                   <li key={a.id} className="flex gap-2">
                     <input className="campo w-20 py-1.5 text-sm uppercase" value={a.sigla} maxLength={6} onChange={(e) => atualizarAtributo(a.id, 'sigla', e.target.value.toUpperCase())} aria-label="Sigla" />
                     <input className="campo flex-1 py-1.5 text-sm" value={a.nome} maxLength={60} onChange={(e) => atualizarAtributo(a.id, 'nome', e.target.value)} aria-label="Nome do atributo" />
-                    <button type="button" className="botao-fantasma px-2" onClick={() => alterar({ atributos: ficha.atributos.filter((x) => x.id !== a.id) })} aria-label={`Remover ${a.nome}`}>
+                    <button type="button" className="botao-fantasma px-2" onClick={() => {
+                        alterar({ atributos: ficha.atributos.filter((x) => x.id !== a.id) });
+                        if (ficha.dadosAtributos[a.id]) definirDado(db(), ficha.id, 'atributo', a.id, null).catch(() => {});
+                      }} aria-label={`Remover ${a.nome}`}>
                       <Trash2 className="size-4" />
                     </button>
                   </li>
                 ))}
               </ul>
-              <div className="mt-3 grid grid-cols-2 gap-2">
-                <label className="flex flex-col gap-1 text-xs text-suave">
-                  Valor mínimo
-                  <input
-                    type="number"
-                    className="campo py-1.5"
-                    value={ficha.regras.atributoMin ?? ''}
-                    placeholder="sem limite"
-                    onChange={(e) => alterar({ regras: { ...ficha.regras, atributoMin: e.target.value === '' ? null : parseInt(e.target.value, 10) } })}
-                  />
-                </label>
-                <label className="flex flex-col gap-1 text-xs text-suave">
-                  Valor máximo
-                  <input
-                    type="number"
-                    className="campo py-1.5"
-                    value={ficha.regras.atributoMax ?? ''}
-                    placeholder="sem limite"
-                    onChange={(e) => alterar({ regras: { ...ficha.regras, atributoMax: e.target.value === '' ? null : parseInt(e.target.value, 10) } })}
-                  />
-                </label>
-              </div>
+              <p className="mt-3 text-xs text-apagado">Atributos e perícias usam a escala de dados d4 a d12; o dado é escolhido na aba Visão geral.</p>
             </div>
             <div>
               <div className="mb-2 flex items-center justify-between">
@@ -155,14 +142,11 @@ export function Configuracoes({ ficha, alterar, editavel, ator, mesa }: PropsSec
                 <button
                   type="button"
                   className="botao-fantasma py-1 text-xs"
-                  onClick={() =>
-                    alterar({
-                      pericias: [
-                        ...ficha.pericias,
-                        { id: novoId(), nome: 'Nova perícia', atributoId: ficha.atributos[0]?.id ?? '', grauId: ficha.regras.graus[0]?.id ?? '', valor: ficha.regras.periciaComValor ? 0 : null },
-                      ],
-                    })
-                  }
+                  onClick={() => {
+                    const id = novoId();
+                    alterar({ pericias: [...ficha.pericias, { id, nome: 'Nova perícia', atributoId: ficha.atributos[0]?.id ?? '' }] });
+                    definirDado(db(), ficha.id, 'pericia', id, 'd4').catch((e) => avisar(mensagemErro(e), 'erro'));
+                  }}
                 >
                   <Plus className="size-3.5" /> Adicionar
                 </button>
@@ -179,7 +163,10 @@ export function Configuracoes({ ficha, alterar, editavel, ator, mesa }: PropsSec
                         </option>
                       ))}
                     </select>
-                    <button type="button" className="botao-fantasma px-2" onClick={() => alterar({ pericias: ficha.pericias.filter((x) => x.id !== p.id) })} aria-label={`Remover ${p.nome}`}>
+                    <button type="button" className="botao-fantasma px-2" onClick={() => {
+                        alterar({ pericias: ficha.pericias.filter((x) => x.id !== p.id) });
+                        if (ficha.dadosPericias[p.id]) definirDado(db(), ficha.id, 'pericia', p.id, null).catch(() => {});
+                      }} aria-label={`Remover ${p.nome}`}>
                       <Trash2 className="size-4" />
                     </button>
                   </li>

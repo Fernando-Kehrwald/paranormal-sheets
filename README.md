@@ -26,16 +26,30 @@ O jogador cria e edita os próprios personagens. O mestre cria uma mesa, convida
 
 ## 1. Regras do Alpha: leia antes
 
-O site **não inventa mecânicas** e não usa regras da 1ª edição. Os atributos, as perícias e o atributo de cada perícia, as graduações, os perfis/classes, as vocações, os limites de valores e os rótulos vêm de um **modelo de regras** configurável.
+O site **não inventa mecânicas** e não usa regras da 1ª edição.
 
-O material Alpha **não acompanhou o projeto**. Por isso, o modelo publicado com o site (`src/regras/op2-alpha.json`) **começa vazio**, com o status "a confirmar". Há duas formas de preenchê-lo:
+**Escala de dados (do material Alpha).** Cada atributo e cada perícia recebe um dado: **d4, d6, d8, d10 ou d12**. O site só registra o dado da ficha; as rolagens continuam físicas, na mesa. As escalas ficam em `src/regras/dados.ts`:
+
+| Dado | Atributo | Perícia |
+|---|---|---|
+| d4 | Abaixo da média — uma criança, idoso ou enfermo. | Destreinado — leigo, inapto ou ignorante. |
+| d6 | Média humana — um adulto típico. | Treinado — profissional iniciante. |
+| d8 | Acima da média — uma pessoa talentosa ou treinada. | Especialista — profissional veterano. |
+| d10 | Muito acima da média — um dos melhores de sua região. | Mestre — pode dar palestras e ganhar prêmios em seu campo de atuação. |
+| d12 | Ápice humano — um dos melhores do mundo, como um atleta olímpico ou ganhador do Nobel. | Grão-mestre — renomado internacionalmente por seu conhecimento. |
+
+O treinamento começa no **d6**: perícias com d6, d8, d10 ou d12 contam como treinadas e aparecem como, por exemplo, "d8 · Especialista · Treinada". Perícias novas começam em d4 (Destreinado); atributos novos começam sem dado, para o jogador escolher.
+
+**Lista de atributos e perícias.** Quais atributos e perícias existem (e o atributo de cada perícia), além de perfis/classes, vocações e rótulos, vêm de um **modelo de regras** configurável. Essa lista **não acompanhou o projeto**. Por isso, o modelo publicado com o site (`src/regras/op2-alpha.json`) **começa vazio**, com o status "a confirmar". Há duas formas de preenchê-lo:
 
 | Onde | Para quem vale | Como |
 |---|---|---|
-| **Tela "Modelos de regras"** (menu *Regras*) | Para a sua conta e as mesas que você mestrar | Copie o modelo padrão, preencha atributos, perícias (há inclusão em lote no formato `Nome;SIGLA`), graduações, perfis e vocações. Marque "Conferido com o material Alpha oficial". Também dá para importar e exportar JSON. |
+| **Tela "Modelos de regras"** (menu *Regras*) | Para a sua conta e as mesas que você mestrar | Copie o modelo padrão, preencha atributos, perícias (há inclusão em lote no formato `Nome;SIGLA`), perfis e vocações. Marque "Conferido com o material Alpha oficial". Também dá para importar e exportar JSON. |
 | **Arquivo `src/regras/op2-alpha.json`** | Para todos os usuários do site | Preencha o JSON com os dados do material e publique de novo. O formato é o mesmo do JSON exportado pela tela de modelos. |
 
-Ao criar uma ficha, o jogador escolhe o modelo: o padrão, um dos próprios ou o modelo da mesa, que o mestre define. Os atributos e as perícias do modelo são copiados para a ficha. Em **Configurações da ficha → Modelo de regras** dá para aplicar um modelo depois: o que falta é acrescentado e os valores já preenchidos ficam como estão.
+Ao criar uma ficha, o jogador escolhe o modelo: o padrão, um dos próprios ou o modelo da mesa, que o mestre define. Os atributos e as perícias do modelo são copiados para a ficha. Em **Configurações da ficha → Modelo de regras** dá para aplicar um modelo depois: o que falta é acrescentado e os dados já escolhidos ficam como estão.
+
+**Fichas antigas** (de antes da escala de dados) são convertidas automaticamente quando o titular ou o mestre abre a ficha. Um valor só é convertido quando há correspondência confirmada com a escala: número 4, 6, 8, 10 ou 12, ou graduação chamada Destreinado, Treinado, Especialista, Mestre ou Grão-mestre. Nos demais casos (por exemplo, um atributo com valor 3, ou fontes que discordam), o valor anterior é preservado e o campo fica **sinalizado para revisão**: basta escolher o dado para concluir.
 
 O **PV máximo** e o **PD máximo** são informados pelo jogador conforme o material, e o site nunca os recalcula sozinho. Para mudá-los, use a ação explícita "Alterar máximo" (clique no valor máximo). Se o PV ou o PD atual ficar acima do novo máximo, ele é reduzido e a mudança entra no histórico.
 
@@ -54,8 +68,8 @@ O **PV máximo** e o **PD máximo** são informados pelo jogador conforme o mate
 
 **Ficha do personagem**
 - Identificação: nome, apelido, perfil/classe, vocação, nível, retrato, descrição e história.
-- Atributos em cartões com botões − e + e edição manual, respeitando os limites do modelo.
-- Perícias com o atributo relacionado e a graduação ou o valor do modelo, além de busca e ordenação.
+- Atributos em cartões com seletor de dado (d4 a d12), mostrando a classificação e a descrição; a escala completa fica disponível para consulta.
+- Perícias com o atributo relacionado, seletor de dado, graduação ("d8 · Especialista"), indicação automática de treinada (d6 ou mais), filtro "Somente treinadas", busca e ordenação.
 - PV e PD com valores atual e máximo, barras de progresso e botões grandes de − e +. A quantidade por clique é ajustável (1, 5 ou 10, ou outro valor digitado), e o valor atual pode ser digitado diretamente.
 - Habilidades em cartões expansíveis com nome, descrição, categoria e observações. Dá para adicionar, editar, remover e filtrar por categoria.
 - Equipamentos separados em Armas, Proteções, Equipamentos e Itens, com nome, descrição, quantidade e ordenação, mais um campo de inventário e observações.
@@ -157,7 +171,8 @@ O resultado fica em `dist/`. Para conferir: `npm run preview`.
 | Comando | O que valida |
 |---|---|
 | `npm run typecheck` | Tipos do TypeScript. |
-| `npm run test:rules` | 28 testes das Regras de Segurança no emulador, usando a **mesma camada de dados do site**. Cobrem convites, limite de vagas em entradas simultâneas, permissões de mestre e jogador, PV/PD sempre com histórico na mesma transação, ajustes simultâneos preservados, imagens até 100 KiB e remoção encerrando o acesso. |
+| `npm run test:unit` | Escala de dados, indicação de treinamento e conversão de fichas antigas (sem emulador). |
+| `npm run test:rules` | 32 testes das Regras de Segurança no emulador, usando a **mesma camada de dados do site**. Cobrem convites, limite de vagas em entradas simultâneas, permissões de mestre e jogador, PV/PD sempre com histórico na mesma transação, ajustes simultâneos preservados, imagens até 100 KiB, remoção encerrando o acesso, dados aceitos só entre d4, d6, d8, d10 e d12 e conversão de fichas antigas. |
 | `npm run test:e2e` | Fluxo completo no navegador (Playwright) com **três contas**. O mestre cria a mesa; o jogador entra pelo convite, cria e vincula a ficha, envia o retrato e edita com salvamento automático. Em seguida: dano do jogador e alteração de PD pelo mestre aparecendo nos dois navegadores, dano simultâneo, histórico, terceira conta sem vínculo com acesso negado, telas de celular e remoção do jogador. As capturas de tela ficam em `tests/e2e/screenshots/`. |
 
 O `test:e2e` usa o Playwright, que não faz parte das dependências do projeto. Se ainda não estiver instalado, rode `npm i -D playwright` e depois `npx playwright install chromium`.
@@ -193,7 +208,8 @@ O caminho base do Vite é definido automaticamente como `/<nome-do-repositorio>/
 ```
 usuarios/{uid}                        perfil (somente o titular)
 usuarios/{uid}/modelos/{id}           modelos de regras do usuário
-personagens/{pid}                     ficha (donoId = titular, mesaId = mesa vinculada ou null)
+personagens/{pid}                     ficha (donoId = titular, mesaId = mesa vinculada ou null,
+                                      dadosAtributos / dadosPericias = id → "d4"…"d12")
 personagens/{pid}/historico/{rid}     registros de PV/PD (somente criação; imutáveis)
 personagens/{pid}/imagens/retrato     miniatura do retrato (<= 100 KiB, em base64)
 mesas/{mesaId}                        mesa (mestreId, codigo, maxJogadores, totalJogadores, modelo)
@@ -211,6 +227,7 @@ As permissões são verificadas nas **Regras de Segurança** (`firestore.rules`)
 - **PV/PD com histórico atômico**: o valor atual só muda junto com a criação de um registro de histórico na mesma transação. O registro precisa conferir com a mudança (anterior, novo, diferença, autor, papel). Ajustes simultâneos de mestre e jogador são reaplicados sobre o valor mais recente, preservando os dois.
 - **Remoção**: o mestre apaga o vínculo, libera a vaga e desvincula a ficha. O acesso compartilhado termina na hora (a leitura exige o vínculo ativo) e a ficha continua com o titular.
 - **Imagens**: tamanho e tipo validados nas regras.
+- **Dados de atributos e perícias**: os mapas `dadosAtributos` e `dadosPericias` só aceitam `d4`, `d6`, `d8`, `d10` e `d12`. Cada escolha é gravada no seu próprio campo, então mestre e jogador podem mudar dados diferentes ao mesmo tempo sem sobrescrever um ao outro.
 
 ---
 

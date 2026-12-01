@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, CloudOff, Info, Loader2, X } from 'lucide-react';
 import { iniciais } from '../lib/formato';
 
@@ -163,7 +164,8 @@ export function Modal({
     };
   }, [aberto, aoFechar]);
   if (!aberto) return null;
-  return (
+  // Portal no <body>: um ancestral com transform/animação não pode prender o modal.
+  return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={aoFechar}>
       <div
         ref={ref}
@@ -181,7 +183,8 @@ export function Modal({
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

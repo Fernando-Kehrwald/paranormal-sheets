@@ -2,8 +2,11 @@
  * Modelos de regras.
  *
  * O Paranormal Sheets NÃO embute mecânicas inventadas. Atributos, perícias,
- * graduações, perfis, vocações e limites vêm de um "modelo de regras" que deve
+ * perfis e vocações vêm de um "modelo de regras" que deve
  * ser preenchido com os dados do material ALPHA de Ordem Paranormal 2ª Edição.
+ *
+ * Os dados (d4 a d12) e as escalas de atributos e perícias são fixos e
+ * ficam em regras/dados.ts. O modelo define QUAIS atributos e perícias existem.
  *
  * O modelo padrão abaixo começa vazio de propósito (status "a confirmar").
  * Preencha-o pela tela "Modelos de regras" (salvo na sua conta e reutilizável
@@ -25,13 +28,6 @@ export interface DefPericia {
   descricao?: string;
 }
 
-export interface DefGrau {
-  id: string;
-  nome: string;
-  /** Valor numérico associado à graduação, quando o material definir um. */
-  valor: number | null;
-}
-
 export interface ModeloRegras {
   id: string;
   nome: string;
@@ -40,13 +36,8 @@ export interface ModeloRegras {
   /** Marcado pelo usuário depois de conferir os dados com o material oficial. */
   confirmado: boolean;
   atributos: DefAtributo[];
-  atributoMin: number | null;
-  atributoMax: number | null;
+  /** Os dados (d4–d12) e suas escalas são fixos: ver regras/dados.ts. */
   pericias: DefPericia[];
-  /** Graduações de perícia, na ordem do material. Vazio = sem graduação. */
-  graus: DefGrau[];
-  /** Exibe um campo numérico livre em cada perícia (bônus/valor). */
-  periciaComValor: boolean;
   perfis: string[];
   vocacoes: string[];
   categoriasHabilidade: string[];
@@ -66,11 +57,7 @@ export function modeloVazio(nome = 'Novo modelo'): ModeloRegras {
     fonte: '',
     confirmado: false,
     atributos: [],
-    atributoMin: null,
-    atributoMax: null,
     pericias: [],
-    graus: [],
-    periciaComValor: false,
     perfis: [],
     vocacoes: [],
     categoriasHabilidade: [],
@@ -100,13 +87,9 @@ export function normalizarModelo(bruto: unknown, idPadrao = ''): ModeloRegras {
     atributos: lista(o.atributos, (a) =>
       str(a.nome) ? { id: str(a.id) || slug(str(a.nome)), nome: str(a.nome), sigla: str(a.sigla) || str(a.nome).slice(0, 3).toUpperCase(), descricao: str(a.descricao) } : null,
     ),
-    atributoMin: num(o.atributoMin),
-    atributoMax: num(o.atributoMax),
     pericias: lista(o.pericias, (p) =>
       str(p.nome) ? { id: str(p.id) || slug(str(p.nome)), nome: str(p.nome), atributoId: str(p.atributoId), descricao: str(p.descricao) } : null,
     ),
-    graus: lista(o.graus, (g) => (str(g.nome) ? { id: str(g.id) || slug(str(g.nome)), nome: str(g.nome), valor: num(g.valor) } : null)),
-    periciaComValor: o.periciaComValor === true,
     perfis: strs(o.perfis),
     vocacoes: strs(o.vocacoes),
     categoriasHabilidade: strs(o.categoriasHabilidade),
