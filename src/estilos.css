@@ -1,0 +1,214 @@
+@import "tailwindcss";
+
+@theme {
+  --font-titulo: "Cinzel", "Times New Roman", serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-maquina: "Special Elite", "Courier New", monospace;
+
+  --color-fundo: #0a0c0b;
+  --color-painel: #111513;
+  --color-painel-2: #161b18;
+  --color-painel-3: #1d2420;
+  --color-borda: #27302b;
+  --color-borda-forte: #3a453f;
+  --color-texto: #e8e4da;
+  --color-suave: #9ca59f;
+  --color-apagado: #6b746e;
+  --color-papel: #d9cfb8;
+  --color-papel-escuro: #a99d82;
+  --color-sangue: #8e1c1c;
+  --color-sangue-vivo: #b32a2a;
+  --color-sangue-claro: #d24a4a;
+  --color-musgo: #0f1d16;
+  --color-musgo-claro: #1d3327;
+  --color-osso: #cfc8b4;
+  --color-sucesso: #5fae7b;
+  --color-alerta: #d0a24a;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-fundo text-texto font-sans antialiased;
+    min-height: 100dvh;
+    background-image:
+      radial-gradient(ellipse at 20% -10%, rgba(30, 58, 44, 0.35), transparent 55%),
+      radial-gradient(ellipse at 110% 10%, rgba(120, 20, 20, 0.16), transparent 45%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .035 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-attachment: fixed;
+  }
+  h1, h2, h3 {
+    @apply font-titulo;
+    letter-spacing: 0.02em;
+  }
+  ::selection {
+    background: rgba(179, 42, 42, 0.45);
+  }
+  input, textarea, select, button {
+    font: inherit;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-sangue-claro);
+    outline-offset: 2px;
+  }
+  input[type='number']::-webkit-inner-spin-button,
+  input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type='number'] {
+    -moz-appearance: textfield;
+  }
+}
+
+@layer components {
+  .cartao {
+    @apply relative rounded-xl border border-borda bg-painel/90 shadow-[0_10px_30px_-18px_rgba(0,0,0,0.9)];
+  }
+  /* "Grampos" de documento nos cantos */
+  .cartao-documento::before,
+  .cartao-documento::after {
+    content: '';
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border-color: var(--color-borda-forte);
+    pointer-events: none;
+  }
+  .cartao-documento::before {
+    top: 7px;
+    left: 7px;
+    border-top: 1px solid;
+    border-left: 1px solid;
+  }
+  .cartao-documento::after {
+    right: 7px;
+    bottom: 7px;
+    border-right: 1px solid;
+    border-bottom: 1px solid;
+  }
+  .rotulo {
+    @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-suave;
+  }
+  .rotulo-maquina {
+    @apply font-maquina text-[12px] uppercase tracking-[0.2em] text-papel-escuro;
+  }
+  .campo {
+    @apply w-full rounded-lg border border-borda bg-fundo/70 px-3 py-2 text-texto placeholder:text-apagado transition-colors;
+  }
+  .campo:hover {
+    @apply border-borda-forte;
+  }
+  .campo:focus {
+    @apply border-sangue-claro/70 outline-none ring-2 ring-sangue/30;
+  }
+  .botao {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-semibold transition-all select-none disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .botao-primario {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-semibold transition-all select-none disabled:cursor-not-allowed disabled:opacity-50 border-sangue-vivo bg-sangue text-white hover:bg-sangue-vivo active:scale-[0.98];
+  }
+  .botao-secundario {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-semibold transition-all select-none disabled:cursor-not-allowed disabled:opacity-50 border-borda-forte bg-painel-2 text-texto hover:border-papel-escuro/60 hover:bg-painel-3 active:scale-[0.98];
+  }
+  .botao-fantasma {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-semibold transition-all select-none disabled:cursor-not-allowed disabled:opacity-50 border-transparent bg-transparent text-suave hover:bg-painel-3 hover:text-texto;
+  }
+  .botao-perigo {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-semibold transition-all select-none disabled:cursor-not-allowed disabled:opacity-50 border-sangue/60 bg-transparent text-sangue-claro hover:bg-sangue/20;
+  }
+  .divisoria {
+    @apply flex items-center gap-3 text-borda-forte;
+  }
+  .divisoria::before,
+  .divisoria::after {
+    content: '';
+    height: 1px;
+    flex: 1;
+    background: linear-gradient(90deg, transparent, var(--color-borda-forte), transparent);
+  }
+  .carimbo {
+    @apply inline-flex items-center gap-1 rounded-sm border-2 px-2 py-0.5 font-maquina text-[11px] uppercase tracking-[0.2em];
+    transform: rotate(-2deg);
+  }
+  .etiqueta {
+    @apply inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Estilos visuais de ficha (escolhidos pelo jogador)
+   -------------------------------------------------------------------------- */
+.ficha-arquivo {
+  --ficha-acento: #b32a2a;
+  --ficha-papel: rgba(217, 207, 184, 0.045);
+  --ficha-borda: #2c3530;
+  --ficha-titulo: #e8e4da;
+}
+.ficha-dossie {
+  --ficha-acento: #d24a4a;
+  --ficha-papel: rgba(217, 207, 184, 0.09);
+  --ficha-borda: #4a4434;
+  --ficha-titulo: #efe6cf;
+}
+.ficha-ritual {
+  --ficha-acento: #7fb894;
+  --ficha-papel: rgba(40, 90, 62, 0.14);
+  --ficha-borda: #24402f;
+  --ficha-titulo: #dfeee3;
+}
+.ficha-bloco {
+  background-color: var(--ficha-papel);
+  border-color: var(--ficha-borda);
+}
+.ficha-acento {
+  color: var(--ficha-acento);
+}
+.ficha-dossie .ficha-bloco {
+  background-image: repeating-linear-gradient(0deg, transparent 0 27px, rgba(217, 207, 184, 0.05) 27px 28px);
+}
+.ficha-ritual .ficha-cabecalho {
+  background-image: radial-gradient(circle at 85% 30%, rgba(127, 184, 148, 0.12), transparent 40%);
+}
+
+/* --------------------------------------------------------------------------
+   Feedback de alteração de valores
+   -------------------------------------------------------------------------- */
+@keyframes pulso-dano {
+  0% { color: #ff6b6b; transform: scale(1.12); text-shadow: 0 0 18px rgba(210, 74, 74, 0.8); }
+  100% { transform: scale(1); text-shadow: none; }
+}
+@keyframes pulso-cura {
+  0% { color: #8ee0a8; transform: scale(1.12); text-shadow: 0 0 18px rgba(95, 174, 123, 0.8); }
+  100% { transform: scale(1); text-shadow: none; }
+}
+.pulso-dano { animation: pulso-dano 0.6s ease-out; }
+.pulso-cura { animation: pulso-cura 0.6s ease-out; }
+
+@keyframes surgir {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.surgir { animation: surgir 0.25s ease-out both; }
+
+@keyframes piscar-borda {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(208, 162, 74, 0); }
+  50% { box-shadow: 0 0 0 3px rgba(208, 162, 74, 0.25); }
+}
+.pendente-borda { animation: piscar-borda 1.2s ease-in-out infinite; }
+
+.barra-recurso > div {
+  transition: width 0.35s ease;
+}
+
+.rolagem-fina {
+  scrollbar-width: thin;
+  scrollbar-color: #2f3833 transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulso-dano, .pulso-cura, .surgir, .pendente-borda { animation: none; }
+}

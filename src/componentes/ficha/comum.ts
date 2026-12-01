@@ -1,0 +1,15 @@
+import type { CamposEditaveis } from '../../dados/personagens';
+import type { Personagem } from '../../tipos';
+
+export interface PropsSecao {
+  ficha: Personagem;
+  alterar: (campos: CamposEditaveis) => void;
+  editavel: boolean;
+}
+
+export const limitar = (v: number, min: number | null, max: number | null) => {
+  let r = v;
+  if (min !== null) r = Math.max(min, r);
+  if (max !== null) r = Math.min(max, r);
+  return r;
+};
