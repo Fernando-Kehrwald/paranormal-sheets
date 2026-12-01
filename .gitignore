@@ -10,3 +10,4 @@ ui-debug.log*
 .firebaserc
 test-results
 tests/e2e/screenshots
+*.tsbuildinfo
